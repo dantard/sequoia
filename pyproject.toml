@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sequoia-du"
+dynamic = ["version"]
+description = "A disk usage analyzer in PyQt5, inspired by GNOME Baobab"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Danilo Tardioli", email = "dantard@unizar.es" }]
+dependencies = ["PyQt5>=5.15"]
+keywords = ["disk usage", "baobab", "du", "qt"]
+classifiers = [
+    "Environment :: X11 Applications :: Qt",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Filesystems",
+]
+
+[project.gui-scripts]
+sequoia = "sequoia.app:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "sequoia.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sequoia = ["data/*"]

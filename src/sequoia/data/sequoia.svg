@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Sequoia</title>
+  <defs>
+    <radialGradient id="bg" cx="64" cy="52" r="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dfe9f3"/>
+    </radialGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#26a269"/>
+      <stop offset="0.5" stop-color="#2ec27e"/>
+      <stop offset="0.5" stop-color="#1f8a57"/>
+      <stop offset="1" stop-color="#1a7a4c"/>
+    </linearGradient>
+    <linearGradient id="bark" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#b5532a"/>
+      <stop offset="1" stop-color="#8a3a1c"/>
+    </linearGradient>
+  </defs>
+  <!-- disk usage ring -->
+  <g>
+    <path d="M65.57,4.02 A60,60 0 1 1 40.08,119.02 L44.46,108.94 A49,49 0 1 0 65.28,15.02 Z" fill="#3584e4"/>
+    <path d="M37.23,117.70 A60,60 0 0 1 7.10,44.96 L17.53,48.45 A49,49 0 0 0 42.14,107.85 Z" fill="#f6a740"/>
+    <path d="M8.17,42.01 A60,60 0 0 1 37.23,10.30 L42.14,20.15 A49,49 0 0 0 18.41,46.04 Z" fill="#9141ac"/>
+    <path d="M40.08,8.98 A60,60 0 0 1 62.43,4.02 L62.72,15.02 A49,49 0 0 0 44.46,19.06 Z" fill="#c0bfbc"/>
+  </g>
+  <!-- inner disc -->
+  <circle cx="64" cy="64" r="45" fill="url(#bg)"/>
+  <!-- sequoia: reddish trunk and three tiers of foliage -->
+  <path d="M59,80 L69,80 L71,99 Q64,101 57,99 Z" fill="url(#bark)"/>
+  <path d="M64,62 L84,86 Q64,92 44,86 Z" fill="url(#leaf)"/>
+  <path d="M64,42 L80,68 Q64,73 48,68 Z" fill="url(#leaf)"/>
+  <path d="M64,22 L76,48 Q64,52 52,48 Z" fill="url(#leaf)"/>
+</svg>

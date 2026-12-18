@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Sequoia
+GenericName=Disk Usage Analyzer
+Comment=Check folder sizes and find the biggest files
+Exec=@EXEC@ %f
+Icon=sequoia
+Terminal=false
+Categories=System;Filesystem;Qt;
+Keywords=disk;usage;space;storage;analyzer;size;
+StartupNotify=true
+StartupWMClass=sequoia
