@@ -19,7 +19,6 @@ import argparse
 import datetime
 import heapq
 import os
-import re
 import shutil
 import stat
 import subprocess
@@ -27,16 +26,20 @@ import sys
 import time
 
 from PyQt5.QtCore import (QAbstractItemModel, QAbstractTableModel, QFile, QModelIndex,
-                          QPointF, QRectF, QSettings, QSize, QSortFilterProxyModel, Qt, QThread, QUrl,
+                          QRectF, QSettings, QSize, QSortFilterProxyModel, Qt, QThread, QUrl,
                           QTimer, pyqtSignal)
-from PyQt5.QtGui import (QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPalette,
-                         QPen, QPixmap, QPolygonF)
-from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QDialog, QDialogButtonBox, QFileDialog, QFileIconProvider,
+from PyQt5.QtGui import QDesktopServices, QIcon, QKeySequence, QPainter, QPalette
+from PyQt5.QtWidgets import (QAbstractItemView, QAction, QActionGroup, QApplication, QFrame, QDialog, QDialogButtonBox, QFileDialog, QFileIconProvider,
                              QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit, QListWidget,
                              QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QSizePolicy,
-                             QProgressBar, QPushButton, QSpinBox, QStackedWidget, QStyle,
-                             QStyledItemDelegate, QTabWidget, QTreeView, QVBoxLayout,
+                             QProgressBar, QPushButton, QSpinBox, QSplitter, QStackedWidget, QStyle,
+                             QStyledItemDelegate, QToolButton, QTreeView, QVBoxLayout,
                              QWidget)
+
+from . import desktop
+from .pathbar import PathBar
+from .sidebar import Sidebar
+from .theme import STYLE, chevron_icon, icon
 
 FRACTION_ROLE = Qt.UserRole + 1
 SORT_ROLE = Qt.UserRole + 2
@@ -84,35 +87,6 @@ def setup_header(view, widths, default_sort, state=None):
         hdr.setSortIndicator(*default_sort)
     view.setSortingEnabled(True)       # sorts by the header's sort indicator
 
-
-def chevron_icon(outward):
-    """Two stacked chevrons: pointing apart (expand) or together (collapse)."""
-    icon = QIcon()
-    color = QApplication.palette().color(QPalette.WindowText)
-    for size in (16, 22, 24, 32, 48, 64):
-        pm = QPixmap(size, size)
-        pm.fill(Qt.transparent)
-        p = QPainter(pm)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(color, max(1.5, size / 11), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        left, mid, right = size * 0.22, size * 0.5, size * 0.78
-        if outward:
-            rows = ((0.42, 0.16), (0.58, 0.84))     # (base y, tip y) as fractions
-        else:
-            rows = ((0.14, 0.40), (0.86, 0.60))
-        for base, tip in rows:
-            p.drawPolyline(QPolygonF([QPointF(left, size * base), QPointF(mid, size * tip),
-                                      QPointF(right, size * base)]))
-        p.end()
-        icon.addPixmap(pm)
-    return icon
-
-
-def theme_icon(name, fallback):
-    return QIcon.fromTheme(name, QApplication.style().standardIcon(fallback))
-
-
-# -------------------------------------------------------------------- data
 
 class Node:
     """A file or directory. Files have children=None."""
@@ -247,7 +221,7 @@ class DiskModel(QAbstractItemModel):
         prov = QFileIconProvider()
         self.dir_icon = prov.icon(QFileIconProvider.Folder)
         self.file_icon = prov.icon(QFileIconProvider.File)
-        self.warn_icon = theme_icon("dialog-warning", QStyle.SP_MessageBoxWarning)
+        self.warn_icon = icon("dialog-warning")
 
     # structure
     def index(self, row, column, parent=QModelIndex()):
@@ -446,6 +420,8 @@ class FilesProxy(QSortFilterProxyModel):
 
 
 class LargestFilesPage(QWidget):
+    summaryChanged = pyqtSignal(str)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.model = LargestFilesModel(self)
@@ -464,17 +440,20 @@ class LargestFilesPage(QWidget):
         self.filter.setPlaceholderText("Filter by name or directory…")
         self.filter.setClearButtonEnabled(True)
         self.filter.textChanged.connect(self.proxy.setFilterFixedString)
-        self.summary = QLabel()
+        self.summary = ""
 
-        top = QHBoxLayout()
-        top.addWidget(QLabel("Show top"))
+        bar = QWidget()
+        bar.setObjectName("filterBar")
+        top = QHBoxLayout(bar)
+        top.setContentsMargins(8, 4, 8, 6)
+        top.addWidget(QLabel("Show the"))
         top.addWidget(self.limit)
-        top.addWidget(QLabel("files"))
+        top.addWidget(QLabel("largest files"))
         top.addSpacing(12)
         top.addWidget(self.filter, 1)
-        top.setContentsMargins(6, 0, 6, 0)
 
         self.view = QTreeView()
+        self.view.setFrameShape(QFrame.NoFrame)
         self.view.setRootIsDecorated(False)
         self.view.setUniformRowHeights(True)
         self.view.setAlternatingRowColors(True)
@@ -486,8 +465,8 @@ class LargestFilesPage(QWidget):
         self.view.selectionModel().selectionChanged.connect(self.update_summary)
         cfg = settings()
         setup_header(self.view,
-                     ((LargestFilesModel.NAME, 260), (LargestFilesModel.SIZE, 90),
-                      (LargestFilesModel.SHARE, 90), (LargestFilesModel.DIRECTORY, 380),
+                     ((LargestFilesModel.NAME, 240), (LargestFilesModel.SIZE, 90),
+                      (LargestFilesModel.SHARE, 90), (LargestFilesModel.DIRECTORY, 320),
                       (LargestFilesModel.MODIFIED, 145)),
                      (LargestFilesModel.SIZE, Qt.DescendingOrder),
                      cfg.value("largest/header"))
@@ -496,11 +475,10 @@ class LargestFilesPage(QWidget):
         self.limit.blockSignals(False)
 
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 6, 0, 0)
-        lay.addLayout(top)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(bar)
         lay.addWidget(self.view)
-        self.summary.setContentsMargins(6, 0, 6, 4)
-        lay.addWidget(self.summary)
 
     def set_root(self, root):
         self.root = root
@@ -517,11 +495,12 @@ class LargestFilesPage(QWidget):
     def update_summary(self, *_):
         total = sum(n.size for n in self.model.files)
         share = total / self.root.size * 100 if self.root and self.root.size else 0
-        text = f"{len(self.model.files):,} files — {human_size(total)} ({share:.1f}% of total)"
+        text = f"{len(self.model.files):,} files · {human_size(total)} ({share:.1f}% of total)"
         sel = self.selected_nodes()
         if sel:
-            text += f"   ·   {len(sel):,} selected — {human_size(sum(n.size for n in sel))}"
-        self.summary.setText(text)
+            text = f"{len(sel):,} selected ({human_size(sum(n.size for n in sel))}) · " + text
+        self.summary = text
+        self.summaryChanged.emit(text)
 
     def save_settings(self, cfg):
         cfg.setValue("largest/header", self.view.header().saveState())
@@ -564,92 +543,7 @@ class UsageDelegate(QStyledItemDelegate):
         return QSize(160, super().sizeHint(option, index).height())
 
 
-# ------------------------------------------------------------------- pages
-
-PSEUDO_FS = {
-    "proc", "sysfs", "devtmpfs", "devpts", "tmpfs", "securityfs", "cgroup", "cgroup2",
-    "pstore", "efivarfs", "bpf", "autofs", "mqueue", "hugetlbfs", "debugfs", "tracefs",
-    "fusectl", "configfs", "ramfs", "binfmt_misc", "squashfs", "overlay", "nsfs",
-    "rpc_pipefs", "fuse.gvfsd-fuse", "fuse.portal", "fuse.snapfuse",
-}
-
-
-def list_mounts():
-    if not os.path.exists("/proc/mounts"):
-        return ["/"]
-    result, seen = [], set()
-    with open("/proc/mounts") as f:
-        for line in f:
-            dev, mnt, fstype = line.split()[:3]
-            mnt = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), mnt)
-            if fstype in PSEUDO_FS or dev in seen:
-                continue
-            if mnt.startswith(("/proc", "/sys", "/dev", "/snap", "/boot/efi")) or \
-                    (mnt.startswith("/run") and not mnt.startswith("/run/media")):
-                continue
-            seen.add(dev)
-            result.append(mnt)
-    return result
-
-
-class LocationsPage(QWidget):
-    scanRequested = pyqtSignal(str)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        title = QLabel("<h2>Locations</h2>Select a location to analyze its disk usage.")
-        self.list = QListWidget()
-        self.list.setSpacing(2)
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.list.itemActivated.connect(lambda it: self.scanRequested.emit(it.data(Qt.UserRole)))
-        self.list.itemClicked.connect(lambda it: self.scanRequested.emit(it.data(Qt.UserRole)))
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(24, 16, 24, 24)
-        lay.addWidget(title)
-        lay.addWidget(self.list)
-        self.refresh()
-
-    def refresh(self):
-        self.list.clear()
-        home = os.path.expanduser("~")
-        entries = [("Home Folder", home, "user-home", QStyle.SP_DirHomeIcon)]
-        for mnt in list_mounts():
-            name = "Computer" if mnt == "/" else os.path.basename(mnt) or mnt
-            entries.append((name, mnt, "drive-harddisk", QStyle.SP_DriveHDIcon))
-        for name, path, icon, fallback in entries:
-            try:
-                du = shutil.disk_usage(path)
-            except OSError:
-                continue
-            if du.total == 0:
-                continue
-            self._add(name, path, theme_icon(icon, fallback), du)
-
-    def _add(self, name, path, icon, du):
-        w = QWidget()
-        icon_lbl = QLabel()
-        icon_lbl.setPixmap(icon.pixmap(40, 40))
-        text = QLabel(f"<b>{safe(name)}</b><br><small>{safe(path)} — "
-                      f"{human_size(du.used)} of {human_size(du.total)} used, "
-                      f"{human_size(du.free)} free</small>")
-        text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)  # never push the bar off-screen
-        bar = QProgressBar()
-        bar.setRange(0, 1000)
-        bar.setValue(int(du.used / du.total * 1000))
-        bar.setTextVisible(False)
-        bar.setFixedWidth(160)
-        bar.setFixedHeight(10)
-        row = QHBoxLayout(w)
-        row.setContentsMargins(8, 6, 8, 6)
-        row.addWidget(icon_lbl)
-        row.addWidget(text, 1)
-        row.addWidget(bar)
-        item = QListWidgetItem()
-        item.setData(Qt.UserRole, path)
-        item.setSizeHint(QSize(0, w.sizeHint().height()))
-        self.list.addItem(item)
-        self.list.setItemWidget(item, w)
-
+# ----------------------------------------------------------------- dialogs
 
 class ScanningDialog(QDialog):
     """Floating progress window shown while a scan runs."""
@@ -717,8 +611,8 @@ class ConfirmDeleteDialog(QDialog):
         self.setMinimumWidth(480)
         total = sum(n.size for n in nodes)
         what = f"“{nodes[0].label()}”" if len(nodes) == 1 else f"these {len(nodes):,} items"
-        icon = QLabel()
-        icon.setPixmap(theme_icon("dialog-warning", QStyle.SP_MessageBoxWarning).pixmap(40, 40))
+        icon_label = QLabel()
+        icon_label.setPixmap(icon("dialog-warning").pixmap(40, 40))
         msg = QLabel(f"<b>Permanently delete {what} ({human_size(total)})?</b><br>"
                      "They will <b>not</b> go to the trash and cannot be recovered.")
         msg.setWordWrap(True)
@@ -744,7 +638,7 @@ class ConfirmDeleteDialog(QDialog):
             lambda: self.delete_btn.isEnabled() and self.accept())
 
         top = QHBoxLayout()
-        top.addWidget(icon, 0, Qt.AlignTop)
+        top.addWidget(icon_label, 0, Qt.AlignTop)
         top.addWidget(msg, 1)
         lay = QVBoxLayout(self)
         lay.addLayout(top)
@@ -761,9 +655,9 @@ class AboutDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("About Sequoia")
 
-        icon = QLabel()
-        icon.setPixmap(QIcon(desktop.data_path("sequoia.svg")).pixmap(112, 112))
-        icon.setAlignment(Qt.AlignCenter)
+        logo = QLabel()
+        logo.setPixmap(QIcon(desktop.data_path("sequoia.svg")).pixmap(112, 112))
+        logo.setAlignment(Qt.AlignCenter)
         title = QLabel(f"<h2 style='margin-bottom:0'>Sequoia</h2>Version {__version__}")
         title.setAlignment(Qt.AlignCenter)
         about = QLabel("A disk usage analyzer: see what takes up space on your drives, "
@@ -791,7 +685,7 @@ class AboutDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setSizeConstraint(QLayout.SetFixedSize)   # fit the wrapped text exactly
         lay.setContentsMargins(24, 20, 24, 14)
-        for w in (icon, title, about, notice):
+        for w in (logo, title, about, notice):
             w.setFixedWidth(400)
             lay.addWidget(w)
         lay.addSpacing(6)
@@ -827,23 +721,23 @@ class AboutDialog(QDialog):
 class MainWindow(QMainWindow):
     def __init__(self, initial_path=None):
         super().__init__()
-        self.setWindowTitle("Sequoia — Disk Usage Analyzer")
-        self.resize(1000, 680)
+        self.setWindowTitle("Sequoia")
         self.scanner = None
         self.model = None
         self.scan_path = None
         self.scan_started = 0.0
         self.scan_finished_at = None
+        self.error_count = 0
         cfg = settings()
         self.tree_state = cfg.value("tree/header")
-        geometry = cfg.value("window/geometry")
+        self.current_view = cfg.value("window/view", "tree")
 
-        # pages
-        self.locations = LocationsPage()
-        self.locations.scanRequested.connect(self.start_scan)
         self.scanning = ScanningDialog(self)
         self.scanning.cancelRequested.connect(self.cancel_scan)
+
+        # folder tree
         self.tree = QTreeView()
+        self.tree.setFrameShape(QFrame.NoFrame)
         self.tree.setUniformRowHeights(True)
         self.tree.setAlternatingRowColors(True)
         self.tree.setSortingEnabled(True)
@@ -853,7 +747,9 @@ class MainWindow(QMainWindow):
         self.tree.customContextMenuRequested.connect(self.tree_context_menu)
         self.tree.doubleClicked.connect(self.toggle_or_open)
 
+        # largest files
         self.largest = LargestFilesPage()
+        self.largest.summaryChanged.connect(lambda _t: self.update_status())
         self.largest.view.customContextMenuRequested.connect(self.files_context_menu)
         self.largest.view.doubleClicked.connect(
             lambda idx: self.open_path(self.largest.model.node(self.largest.proxy.mapToSource(idx)).path()))
@@ -867,99 +763,280 @@ class MainWindow(QMainWindow):
                 act.triggered.connect(lambda _=False, v=view, p=permanent: self._shortcut_remove(v, p))
                 view.addAction(act)
 
-        self.results = QTabWidget()
-        self.results.setDocumentMode(True)
-        self.results.addTab(self.tree, theme_icon("folder", QStyle.SP_DirIcon), "Folders")
-        self.results.addTab(self.largest, theme_icon("text-x-generic", QStyle.SP_FileIcon), "Largest Files")
-        self.results.currentChanged.connect(self.tab_changed)
+        # welcome screen, shown until something is scanned
+        self.empty = QWidget()
+        logo = QLabel()
+        logo.setPixmap(QIcon(desktop.data_path("sequoia.svg")).pixmap(128, 128))
+        title = QLabel("Select a location to analyze")
+        title.setObjectName("emptyTitle")
+        hint = QLabel("Pick a drive or one of its folders on the left, or choose any folder.")
+        hint.setObjectName("emptyHint")
+        pick = QPushButton(icon("folder-open"), "Scan Folder…")
+        pick.clicked.connect(self.choose_folder)
+        el = QVBoxLayout(self.empty)
+        el.addStretch(1)
+        for w in (logo, title, hint):
+            w.setAlignment(Qt.AlignCenter)
+            el.addWidget(w)
+        el.addSpacing(10)
+        el.addWidget(pick, 0, Qt.AlignCenter)
+        el.addStretch(2)
 
-        # header showing the analyzed directory
-        self.header_icon = QLabel()
-        self.header_icon.setPixmap(theme_icon("folder", QStyle.SP_DirIcon).pixmap(36, 36))
-        self.header_path = QLabel()
-        self.header_path.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        font = self.header_path.font()
-        font.setPointSizeF(font.pointSizeF() * 1.25)
-        font.setBold(True)
-        self.header_path.setFont(font)
-        self.header_info = QLabel()
-        self.header_info.setStyleSheet("color: palette(dark);")
-        text_col = QVBoxLayout()
-        text_col.setSpacing(1)
-        text_col.addWidget(self.header_path)
-        text_col.addWidget(self.header_info)
-        header = QHBoxLayout()
-        header.setContentsMargins(10, 8, 10, 6)
-        header.addWidget(self.header_icon)
-        header.addLayout(text_col, 1)
+        self.views = QStackedWidget()
+        for w in (self.empty, self.tree, self.largest):
+            self.views.addWidget(w)
 
-        self.results_page = QWidget()
-        page_lay = QVBoxLayout(self.results_page)
-        page_lay.setContentsMargins(0, 0, 0, 0)
-        page_lay.setSpacing(0)
-        page_lay.addLayout(header)
-        page_lay.addWidget(self.results)
+        # pane: header (up + breadcrumbs), views, status line
+        header = self.pane_header = QWidget()
+        header.setObjectName("paneHeader")
+        hl = QHBoxLayout(header)
+        hl.setContentsMargins(4, 4, 4, 4)
+        hl.setSpacing(2)
+        self.btn_up = QToolButton()
+        self.btn_up.setAutoRaise(True)
+        self.btn_up.setIcon(icon("go-up-symbolic", "go-up"))
+        self.btn_up.setToolTip("Parent folder (Alt+Up)")
+        self.btn_up.clicked.connect(self.go_up)
+        self.pathbar = PathBar()
+        self.pathbar.selected.connect(self.select_path)
+        self.pathbar.scanRequested.connect(self.start_scan)
+        hl.addWidget(self.btn_up)
+        hl.addWidget(self.pathbar, 1)
 
-        self.stack = QStackedWidget()
-        for page in (self.locations, self.results_page):
-            self.stack.addWidget(page)
-        self.setCentralWidget(self.stack)
+        self.status = QLabel()
+        self.status.setObjectName("paneStatus")
+        self.status.setContentsMargins(8, 2, 8, 3)
+        self._flash_timer = QTimer(self)
+        self._flash_timer.setSingleShot(True)
+        self._flash_timer.timeout.connect(self.update_status)
 
-        # toolbar
-        tb = self.addToolBar("Main")
-        tb.setMovable(False)
-        tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.act_locations = QAction(theme_icon("go-home", QStyle.SP_DirHomeIcon), "Locations", self)
-        self.act_locations.triggered.connect(self.show_locations)
-        self.act_open = QAction(theme_icon("folder-open", QStyle.SP_DirOpenIcon), "Scan Folder…", self)
-        self.act_open.setShortcut(QKeySequence.Open)
-        self.act_open.triggered.connect(self.choose_folder)
-        self.act_rescan = QAction(theme_icon("view-refresh", QStyle.SP_BrowserReload), "Rescan", self)
-        self.act_rescan.setShortcuts([QKeySequence.Refresh, QKeySequence("Ctrl+R")])
-        self.act_rescan.triggered.connect(lambda: self.scan_path and self.start_scan(self.scan_path))
-        self.act_rescan.setEnabled(False)
-        self.act_expand = QAction(chevron_icon(True), "Expand All", self)
-        self.act_expand.triggered.connect(lambda: self.tree.expandToDepth(2))
-        self.act_collapse = QAction(chevron_icon(False), "Collapse", self)
-        self.act_collapse.triggered.connect(self.collapse)
-        for a in (self.act_locations, self.act_open, self.act_rescan):
-            tb.addAction(a)
-        tb.addSeparator()
-        tb.addAction(self.act_expand)
-        tb.addAction(self.act_collapse)
-        spacer = QWidget()
-        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        tb.addWidget(spacer)
-        self.act_about = QAction(theme_icon("help-about", QStyle.SP_MessageBoxInformation), "About", self)
-        self.act_about.setShortcut(QKeySequence.HelpContents)
-        self.act_about.triggered.connect(lambda: AboutDialog(self).exec_())
-        tb.addAction(self.act_about)
-        self.addAction(QAction(self, shortcut=QKeySequence.Quit, triggered=self.close))
+        self.pane = QFrame()
+        self.pane.setObjectName("pane")
+        pl = QVBoxLayout(self.pane)
+        pl.setContentsMargins(1, 1, 1, 1)
+        pl.setSpacing(0)
+        pl.addWidget(header)
+        pl.addWidget(self.views, 1)
+        pl.addWidget(self.status)
 
+        self.sidebar = Sidebar()
+        self.sidebar.scanRequested.connect(self.start_scan)
+        self.split = QSplitter(Qt.Horizontal)
+        self.split.setChildrenCollapsible(False)
+        self.split.addWidget(self.sidebar)
+        self.split.addWidget(self.pane)
+        self.split.setStretchFactor(1, 1)
+        self.split.setSizes([210, 900])
+
+        central = QWidget()
+        cl = QVBoxLayout(central)
+        cl.setContentsMargins(4, 0, 4, 4)
+        cl.addWidget(self.split)
+        self.setCentralWidget(central)
+        self.setStyleSheet(STYLE)
+
+        self._build_actions()
+        self._build_menus()
+        self._build_toolbar()
+
+        geometry = cfg.value("window/geometry")
         if geometry is not None:
             self.restoreGeometry(geometry)
-        self.show_locations()
+        else:
+            self.resize(1150, 720)
+        split = cfg.value("window/split")
+        if split is not None:
+            self.split.restoreState(split)
+        # isVisible() is False until the window is shown, so use the setting itself
+        show_sidebar = cfg.value("window/sidebar", True, bool)
+        self.act_sidebar.setChecked(show_sidebar)
+        self.sidebar.setVisible(show_sidebar)
+        self.show_view()
         if initial_path:
             # Wait until the main window is on screen before scanning.
             QTimer.singleShot(0, lambda: self.start_scan(initial_path))
 
-    # navigation
-    def show_locations(self):
-        if self.scanner:
-            return
-        self.locations.refresh()
-        self.stack.setCurrentWidget(self.locations)
+    # ------------------------------------------------------------ chrome
+    def _action(self, text, icon_=None, shortcut=None, slot=None, checkable=False):
+        a = QAction(text, self)
+        if icon_ is not None:
+            a.setIcon(icon_)
+        if shortcut:
+            a.setShortcuts(shortcut if isinstance(shortcut, list) else [shortcut])
+        if slot:
+            a.triggered.connect(slot)
+        a.setCheckable(checkable)
+        self.addAction(a)
+        return a
+
+    def _build_actions(self):
+        self.act_sidebar = self._action("Show &Sidebar", icon("sidebar-show-symbolic", "view-sidetree",
+                                                               "view-left-pane"),
+                                        QKeySequence("F9"), checkable=True)
+        self.act_sidebar.toggled.connect(self.sidebar.setVisible)
+        self.act_open = self._action("&Scan Folder…", icon("document-open-symbolic", "folder-open"),
+                                     QKeySequence.Open, self.choose_folder)
+        self.act_rescan = self._action("&Rescan", icon("view-refresh-symbolic", "view-refresh"),
+                                       [QKeySequence.Refresh, QKeySequence("Ctrl+R")],
+                                       lambda: self.scan_path and self.start_scan(self.scan_path))
+        self.act_view_tree = self._action("&Folders", icon("format-indent-more-symbolic", "view-list-symbolic",
+                                                           "folder"),
+                                          QKeySequence("Ctrl+1"), lambda: self.show_view("tree"), True)
+        self.act_view_files = self._action("&Largest Files",
+                                           icon("view-sort-descending-symbolic", "view-list-symbolic",
+                                                "text-x-generic"),
+                                           QKeySequence("Ctrl+2"), lambda: self.show_view("files"), True)
+        group = QActionGroup(self)
+        group.addAction(self.act_view_tree)
+        group.addAction(self.act_view_files)
+        self.act_up = self._action("&Parent Folder", icon("go-up-symbolic", "go-up"),
+                                   QKeySequence("Alt+Up"), self.go_up)
+        self.act_expand = self._action("&Expand All", chevron_icon(True), QKeySequence("Ctrl+E"),
+                                       lambda: self.tree.expandToDepth(2))
+        self.act_collapse = self._action("&Collapse All", chevron_icon(False),
+                                         QKeySequence("Ctrl+Shift+E"), self.collapse)
+        self.act_about = self._action("&About Sequoia", icon("help-about-symbolic", "help-about"),
+                                      QKeySequence.HelpContents, lambda: AboutDialog(self).exec_())
+        self.act_quit = self._action("&Quit", icon("application-exit"), QKeySequence.Quit, self.close)
+
+    def _build_menus(self):
+        mb = self.menuBar()
+        m = mb.addMenu("&File")
+        for a in (self.act_open, self.act_rescan, None, self.act_quit):
+            m.addAction(a) if a else m.addSeparator()
+        m = mb.addMenu("&View")
+        for a in (self.act_sidebar, None, self.act_view_tree, self.act_view_files, None,
+                  self.act_up, self.act_expand, self.act_collapse):
+            m.addAction(a) if a else m.addSeparator()
+        m = mb.addMenu("&Help")
+        m.addAction(self.act_about)
+
+    def _build_toolbar(self):
+        tb = self.addToolBar("Main")
+        tb.setObjectName("mainToolbar")
+        tb.setMovable(False)
+        tb.setIconSize(QSize(22, 22))
+        tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        for a in (self.act_sidebar, None, self.act_open, self.act_rescan, None,
+                  self.act_view_tree, self.act_view_files, None, self.act_expand, self.act_collapse):
+            tb.addAction(a) if a else tb.addSeparator()
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        tb.addWidget(spacer)
+        tb.addAction(self.act_about)
+
+    # ------------------------------------------------------------ views
+    def show_view(self, which=None):
+        if which:
+            self.current_view = which
+        self.pane_header.setVisible(self.model is not None)
+        if self.model is None:
+            self.views.setCurrentWidget(self.empty)
+        elif self.current_view == "files":
+            if self._largest_stale:
+                self.largest.set_root(self.model.root)
+                self._largest_stale = False
+            self.views.setCurrentWidget(self.largest)
+            self.largest.view.setFocus()
+        else:
+            self.views.setCurrentWidget(self.tree)
+            self.tree.setFocus()
+        (self.act_view_files if self.current_view == "files" else self.act_view_tree).setChecked(True)
+        self.update_pathbar()
+        self.update_status()
         self.update_actions()
 
     def update_actions(self):
-        on_tree = (self.stack.currentWidget() is self.results_page
-                   and self.results.currentWidget() is self.tree)
+        has = self.model is not None
         scanning = self.scanner is not None
+        on_tree = has and self.views.currentWidget() is self.tree
         self.act_rescan.setEnabled(bool(self.scan_path) and not scanning)
         self.act_open.setEnabled(not scanning)
-        self.act_locations.setEnabled(not scanning)
+        for a in (self.act_view_tree, self.act_view_files):
+            a.setEnabled(has and not scanning)
         self.act_expand.setEnabled(on_tree)
         self.act_collapse.setEnabled(on_tree)
+        folder = self.current_folder()
+        can_up = on_tree and folder is not None and folder.parent is not None
+        self.act_up.setEnabled(can_up)
+        self.btn_up.setEnabled(can_up)
+
+    def current_folder(self):
+        """The folder the user is looking at: the selected one in the tree, else the root."""
+        if self.model is None:
+            return None
+        if self.views.currentWidget() is self.tree:
+            idx = self.tree.currentIndex()
+            if idx.isValid():
+                node = idx.internalPointer()
+                return node if node.is_dir else node.parent
+        return self.model.root
+
+    def update_pathbar(self):
+        folder = self.current_folder()
+        if folder is None:
+            self.pathbar.clear()
+        else:
+            self.pathbar.set_path(folder.path(), self.model.root.name)
+
+    def select_node(self, node):
+        self.show_view("tree")
+        index = self.model.index_for(node)
+        self.tree.scrollTo(index, QTreeView.PositionAtCenter)
+        self.tree.setCurrentIndex(index)
+        self.tree.expand(index)
+
+    def select_path(self, path):
+        """Select a folder (given by path) of the current scan in the tree."""
+        if self.model is None:
+            return
+        node = self.model.root
+        rel = os.path.relpath(path, node.name)
+        if rel != ".":
+            for part in rel.split(os.sep):
+                node = next((c for c in node.children or () if c.name == part), None)
+                if node is None:
+                    return
+        self.select_node(node)
+
+    def go_up(self):
+        folder = self.current_folder()
+        if folder is not None and folder.parent is not None:
+            self.select_node(folder.parent)
+
+    def _tree_current_changed(self, *_):
+        self.update_pathbar()
+        self.update_actions()
+
+    # ------------------------------------------------------------ status line
+    def update_status(self):
+        if self._flash_timer.isActive():
+            return
+        if self.model is None:
+            self.status.setText("")
+            return
+        root = self.model.root
+        if self.views.currentWidget() is self.largest:
+            parts = [self.largest.summary]
+        else:
+            parts = [f"{human_size(root.size)}", f"{root.count:,} items"]
+            sel = top_level_nodes([i.internalPointer() for i in self.tree.selectionModel().selectedRows(0)])
+            if sel and not (len(sel) == 1 and sel[0] is root):
+                parts.insert(0, f"{len(sel):,} selected ({human_size(sum(n.size for n in sel))})")
+        try:
+            parts.append(f"{human_size(shutil.disk_usage(root.name).free)} free")
+        except OSError:
+            pass
+        if self.error_count:
+            parts.append(f"{self.error_count:,} folders could not be read")
+        if self.scan_finished_at:
+            parts.append(f"scanned {self.scan_finished_at:%H:%M}")
+        self.status.setText(" · ".join(p for p in parts if p))
+
+    def flash(self, msg, ms=5000):
+        """Show a message in the status line for a while."""
+        self.status.setText(msg)
+        self._flash_timer.start(ms)
 
     def choose_folder(self):
         path = QFileDialog.getExistingDirectory(self, "Select Folder to Scan",
@@ -967,7 +1044,7 @@ class MainWindow(QMainWindow):
         if path:
             self.start_scan(path)
 
-    # scanning
+    # ------------------------------------------------------------ scanning
     def start_scan(self, path):
         if self.scanner:
             return
@@ -977,9 +1054,10 @@ class MainWindow(QMainWindow):
         self.scanner.done.connect(self.scan_done)
         self.scanner.failed.connect(self.scan_failed)
         self.scanning.start(self.scan_path)
-        self.stack.setEnabled(False)       # no clicks behind the (delayed) dialog
+        self.centralWidget().setEnabled(False)   # no clicks behind the (delayed) dialog
         self.scan_started = time.monotonic()
-        self.statusBar().showMessage(f"Scanning {safe(self.scan_path)}…")
+        self._flash_timer.stop()
+        self.status.setText(f"Scanning {safe(self.scan_path)}…")
         self.scanner.start()
         self.update_actions()
 
@@ -992,19 +1070,19 @@ class MainWindow(QMainWindow):
         self.scanner.deleteLater()
         self.scanner = None
         self.scanning.finish()
-        self.stack.setEnabled(True)
+        self.centralWidget().setEnabled(True)
 
     def scan_failed(self, msg):
         self._finish_scanner()
         QMessageBox.critical(self, "Scan Failed", msg)
-        self.statusBar().clearMessage()
+        self.update_status()
         self.update_actions()
 
     def scan_done(self, root):
         self._finish_scanner()
         if root is None:
-            self.statusBar().showMessage("Scan cancelled", 4000)
             self.update_actions()
+            self.flash("Scan cancelled", 4000)
             return
 
         old = self.model
@@ -1015,6 +1093,8 @@ class MainWindow(QMainWindow):
         self.tree.setModel(self.model)
         if old:
             old.deleteLater()
+        self.tree.selectionModel().currentChanged.connect(self._tree_current_changed)
+        self.tree.selectionModel().selectionChanged.connect(lambda *_: self.update_status())
         setup_header(self.tree,
                      ((DiskModel.NAME, 360), (DiskModel.SIZE, 90), (DiskModel.USAGE, 180),
                       (DiskModel.CONTENTS, 110), (DiskModel.MODIFIED, 140)),
@@ -1025,18 +1105,12 @@ class MainWindow(QMainWindow):
         self.tree.setCurrentIndex(root_index)
         self._largest_stale = True
         self.scan_finished_at = datetime.datetime.now()
-        self.update_header()
-        self.stack.setCurrentWidget(self.results_page)
-        self.tab_changed()
-
-        elapsed = time.monotonic() - self.scan_started
-        errors = sum(1 for _ in self._iter_errors(root))
-        msg = (f"{safe(root.name)}: {human_size(root.size)} in {root.count:,} items "
-               f"(scanned in {elapsed:.1f} s)")
-        if errors:
-            msg += f" — {errors:,} folders could not be read"
-        self.statusBar().showMessage(msg)
-        self.update_actions()
+        self.error_count = sum(1 for _ in self._iter_errors(root))
+        self.setWindowTitle(f"{safe(os.path.basename(root.name.rstrip(os.sep)) or root.name)} — Sequoia")
+        self.sidebar.set_current(root.name)
+        self.show_view()
+        self.flash(f"Scanned {safe(root.name)}: {human_size(root.size)} in {root.count:,} items "
+                   f"({time.monotonic() - self.scan_started:.1f} s)", 4000)
 
     @staticmethod
     def _iter_errors(root):
@@ -1047,35 +1121,8 @@ class MainWindow(QMainWindow):
                 yield n
             stack.extend(c for c in n.children if c.children is not None)
 
-    # results interaction
-    def update_header(self):
-        if not self.model:
-            return
-        root = self.model.root
-        self.header_path.setText(safe(root.name))
-        self.header_path.setToolTip(safe(root.name))
-        info = (f"{human_size(root.size)} · {root.count:,} items · "
-                f"scanned {self.scan_finished_at:%Y-%m-%d %H:%M}")
-        errors = sum(1 for _ in self._iter_errors(root))
-        if errors:
-            info += f" · {errors:,} folders could not be read"
-        self.header_info.setText(info)
-
-    def tab_changed(self, *_):
-        if self.results.currentWidget() is self.largest:
-            if self._largest_stale and self.model:
-                self.largest.set_root(self.model.root)
-                self._largest_stale = False
-            self.largest.view.setFocus()
-        else:
-            self.tree.setFocus()
-        self.update_actions()
-
     def show_in_tree(self, node):
-        index = self.model.index_for(node)
-        self.results.setCurrentWidget(self.tree)
-        self.tree.scrollTo(index, QTreeView.PositionAtCenter)
-        self.tree.setCurrentIndex(index)
+        self.select_node(node)
 
     def collapse(self):
         self.tree.collapseAll()
@@ -1104,20 +1151,20 @@ class MainWindow(QMainWindow):
         if len(nodes) == 1:
             node = nodes[0]
             path = node.path()
-            menu.addAction(theme_icon("document-open", QStyle.SP_DirOpenIcon), "Open",
+            menu.addAction(icon("document-open", "folder-open"), "Open",
                            lambda: self.open_path(path))
             if node.parent is not None:
                 menu.addAction("Open Containing Folder",
                                lambda: self.open_path(os.path.dirname(path)))
             if in_list:
-                menu.addAction(theme_icon("go-jump", QStyle.SP_ArrowRight), "Show in Folder Tree",
+                menu.addAction(icon("go-jump"), "Show in Folder Tree",
                                lambda: self.show_in_tree(node))
-            menu.addAction(theme_icon("edit-copy", QStyle.SP_FileIcon), "Copy Path",
+            menu.addAction(icon("edit-copy"), "Copy Path",
                            lambda: QApplication.clipboard().setText(safe(path)))
             if node.is_dir and node.parent is not None:
                 menu.addAction("Scan This Folder", lambda: self.start_scan(path))
         else:
-            menu.addAction(theme_icon("edit-copy", QStyle.SP_FileIcon),
+            menu.addAction(icon("edit-copy"),
                            f"Copy {len(nodes)} Paths",
                            lambda: QApplication.clipboard().setText(
                                "\n".join(safe(n.path()) for n in nodes)))
@@ -1125,9 +1172,9 @@ class MainWindow(QMainWindow):
         if removable:
             menu.addSeparator()
             label = "Move to Trash" if len(removable) == 1 else f"Move {len(removable)} Items to Trash"
-            menu.addAction(theme_icon("user-trash", QStyle.SP_TrashIcon), label,
+            menu.addAction(icon("user-trash"), label,
                            lambda: self.trash(removable))
-            menu.addAction(theme_icon("edit-delete", QStyle.SP_DialogDiscardButton),
+            menu.addAction(icon("edit-delete"),
                            "Delete Permanently…", lambda: self.delete_permanently(removable))
         menu.exec_(global_pos)
 
@@ -1164,8 +1211,9 @@ class MainWindow(QMainWindow):
         finally:
             QApplication.restoreOverrideCursor()
         self.tree.viewport().update()
-        self.update_header()
-        if self.results.currentWidget() is self.largest:
+        self.error_count = sum(1 for _ in self._iter_errors(self.model.root))
+        self.sidebar.refresh_usage()
+        if self.views.currentWidget() is self.largest:
             self.largest.refresh()
         else:
             self._largest_stale = True
@@ -1175,7 +1223,8 @@ class MainWindow(QMainWindow):
                                 "date until you rescan):\n\n" + "\n".join(failed[:20])
                                 + ("\n…" if len(failed) > 20 else ""))
         if removed:
-            self.statusBar().showMessage(done_msg.format(removed), 5000)
+            self.update_status()
+            self.flash(done_msg.format(removed))
 
     def _selected_in(self, view):
         if view is self.tree:
@@ -1196,6 +1245,9 @@ class MainWindow(QMainWindow):
         if self.tree_state is not None:
             cfg.setValue("tree/header", self.tree_state)
         self.largest.save_settings(cfg)
+        cfg.setValue("window/split", self.split.saveState())
+        cfg.setValue("window/sidebar", self.act_sidebar.isChecked())
+        cfg.setValue("window/view", self.current_view)
         cfg.setValue("window/geometry", self.saveGeometry())
         if self.scanner:
             self.scanner.cancel()
@@ -1245,19 +1297,8 @@ def move_to_trash(path):
     return False
 
 
-def stronger_row_stripes(app, amount=0.07):
-    """Make alternating rows clearly visible in both light and dark themes."""
-    pal = app.palette()
-    base, text = pal.color(QPalette.Base), pal.color(QPalette.Text)
-    mix = lambda a, b: round(a * (1 - amount) + b * amount)
-    pal.setColor(QPalette.AlternateBase, QColor(mix(base.red(), text.red()),
-                                                mix(base.green(), text.green()),
-                                                mix(base.blue(), text.blue())))
-    app.setPalette(pal)
-
-
 def main(argv=None):
-    from . import __version__, desktop
+    from . import __version__, theme
 
     parser = argparse.ArgumentParser(prog="sequoia", description="Disk usage analyzer.")
     parser.add_argument("path", nargs="?", help="folder to scan right away")
@@ -1280,7 +1321,7 @@ def main(argv=None):
     app.setApplicationName("Sequoia")
     app.setDesktopFileName(desktop.APP_ID)
     app.setWindowIcon(QIcon.fromTheme(desktop.APP_ID, QIcon(desktop.data_path("sequoia.svg"))))
-    stronger_row_stripes(app)
+    theme.apply(app)
     win = MainWindow(args.path)
     win.show()
     return app.exec_()

@@ -2,13 +2,18 @@
 
 A disk usage analyzer written in Python and PyQt5, inspired by GNOME's Baobab.
 
-- **Folders** tab: the scanned directory as a tree, with size, usage bar,
+- Sidebar with your places and drives (with how full each drive is): click one to scan it.
+- **Folders** view: the scanned directory as a tree, with size, usage bar,
   item count and latest modification. The biggest items come first.
-- **Largest Files** tab: the biggest files anywhere in the scan, with their
+- **Largest Files** view: the biggest files anywhere in the scan, with their
   directory. You can filter the list and choose how many files it shows.
+- Breadcrumb path bar and a status line with totals, selection and free space.
 - Move to trash, or delete permanently after typing `delete` to confirm.
   Both work on multiple selected items.
-- Column widths, order and sorting are remembered between runs.
+- Follows the GNOME font, icon theme and dark mode (override with
+  `SEQUOIA_THEME=dark|light`).
+- Column widths, order and sorting, the sidebar and the window layout are
+  remembered between runs.
 
 ## Install
 
@@ -28,6 +33,9 @@ python -m sequoia             # same, without the launcher script
 | Key           | Action               |
 |---------------|----------------------|
 | Ctrl+O        | Scan a folder        |
+| Ctrl+1 / 2    | Folders / Largest Files |
+| Alt+Up        | Parent folder        |
+| F9            | Show/hide sidebar    |
 | F5 / Ctrl+R   | Rescan               |
 | Delete        | Move to trash        |
 | Shift+Delete  | Delete permanently   |
