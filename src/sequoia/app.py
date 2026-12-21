@@ -14,7 +14,7 @@
 #
 # You should have received a copy of the GNU General Public License along with
 # Sequoia. If not, see <https://www.gnu.org/licenses/>.
-"""Sequoia — a disk usage analyzer in PyQt5, inspired by GNOME Baobab."""
+"""Sequoia — a disk usage analyzer in Python and Qt, inspired by GNOME Baobab."""
 import argparse
 import datetime
 import heapq
@@ -25,11 +25,12 @@ import subprocess
 import sys
 import time
 
-from PyQt5.QtCore import (QAbstractItemModel, QAbstractTableModel, QFile, QModelIndex,
+import qtpy
+from qtpy.QtCore import (QAbstractItemModel, QAbstractTableModel, QFile, QModelIndex,
                           QRectF, QSettings, QSize, QSortFilterProxyModel, Qt, QThread, QUrl,
-                          QTimer, pyqtSignal)
-from PyQt5.QtGui import QDesktopServices, QIcon, QKeySequence, QPainter, QPalette
-from PyQt5.QtWidgets import (QAbstractItemView, QAction, QActionGroup, QApplication, QFrame, QDialog, QDialogButtonBox, QFileDialog, QFileIconProvider,
+                          QTimer, Signal)
+from qtpy.QtGui import QDesktopServices, QIcon, QKeySequence, QPainter, QPalette
+from qtpy.QtWidgets import (QAbstractItemView, QAction, QActionGroup, QApplication, QFrame, QDialog, QDialogButtonBox, QFileDialog, QFileIconProvider,
                              QHBoxLayout, QHeaderView, QLabel, QLayout, QLineEdit, QListWidget,
                              QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QSizePolicy,
                              QProgressBar, QPushButton, QSpinBox, QSplitter, QStackedWidget, QStyle,
@@ -37,6 +38,10 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QActionGroup, QApplicat
                              QWidget)
 
 from . import desktop
+
+# Qt5 views want the alignment as an int; PyQt6 enums are not ints.
+_RIGHT_ALIGN = (int(Qt.AlignRight | Qt.AlignVCenter) if qtpy.QT5
+                else Qt.AlignRight | Qt.AlignVCenter)
 from .pathbar import PathBar
 from .sidebar import Sidebar
 from .theme import STYLE, chevron_icon, icon
@@ -122,9 +127,9 @@ class Cancelled(Exception):
 
 
 class Scanner(QThread):
-    progress = pyqtSignal(object, object, str)   # items, bytes, current dir
-    done = pyqtSignal(object)                     # root Node, or None if cancelled
-    failed = pyqtSignal(str)
+    progress = Signal(object, object, str)   # items, bytes, current dir
+    done = Signal(object)                     # root Node, or None if cancelled
+    failed = Signal(str)
 
     def __init__(self, path, one_filesystem=True):
         super().__init__()
@@ -289,7 +294,7 @@ class DiskModel(QAbstractItemModel):
                 return self.warn_icon
             return self.dir_icon if n.is_dir else self.file_icon
         elif role == Qt.TextAlignmentRole and col in (self.SIZE, self.CONTENTS):
-            return int(Qt.AlignRight | Qt.AlignVCenter)
+            return _RIGHT_ALIGN
         elif role == Qt.ToolTipRole and col == self.NAME:
             tip = safe(n.path())
             if n.error:
@@ -402,7 +407,7 @@ class LargestFilesModel(QAbstractTableModel):
         elif role == Qt.DecorationRole and col == self.NAME:
             return self.file_icon
         elif role == Qt.TextAlignmentRole and col in (self.SIZE, self.SHARE):
-            return int(Qt.AlignRight | Qt.AlignVCenter)
+            return _RIGHT_ALIGN
         elif role == Qt.ToolTipRole:
             return safe(n.path())
         return None
@@ -411,8 +416,14 @@ class LargestFilesModel(QAbstractTableModel):
 class FilesProxy(QSortFilterProxyModel):
     """Sorts by raw values and filters on file name or directory."""
 
+    text = ""
+
+    def set_text(self, text):
+        self.text = text.lower()
+        self.invalidateFilter()
+
     def filterAcceptsRow(self, row, parent):
-        text = self.filterRegExp().pattern().lower()
+        text = self.text
         if not text:
             return True
         n = self.sourceModel().files[row]
@@ -420,7 +431,7 @@ class FilesProxy(QSortFilterProxyModel):
 
 
 class LargestFilesPage(QWidget):
-    summaryChanged = pyqtSignal(str)
+    summaryChanged = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -439,7 +450,7 @@ class LargestFilesPage(QWidget):
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("Filter by name or directory…")
         self.filter.setClearButtonEnabled(True)
-        self.filter.textChanged.connect(self.proxy.setFilterFixedString)
+        self.filter.textChanged.connect(self.proxy.set_text)
         self.summary = ""
 
         bar = QWidget()
@@ -547,7 +558,7 @@ class UsageDelegate(QStyledItemDelegate):
 
 class ScanningDialog(QDialog):
     """Floating progress window shown while a scan runs."""
-    cancelRequested = pyqtSignal()
+    cancelRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -669,7 +680,6 @@ class AboutDialog(QDialog):
         def row(label, value):
             return (f"<tr><td style='color:{muted}; padding:2px 14px 2px 0' align='right'>"
                     f"{label}</td><td style='padding:2px 0'>{value}</td></tr>")
-        from PyQt5.QtCore import PYQT_VERSION_STR, QT_VERSION_STR
         info = QLabel(
             "<table cellspacing='0' align='center'>"
             + row("Authors", "Danilo Tardioli &amp; Claude AI")
@@ -677,7 +687,7 @@ class AboutDialog(QDialog):
             + row("Website", "<a href='https://github.com/dantard/sequoia'>"
                              "github.com/dantard/sequoia</a>")
             + row("License", "GNU GPL v3 or later")
-            + row("Built with", f"PyQt5 {PYQT_VERSION_STR} · Qt {QT_VERSION_STR}")
+            + row("Built with", f"{qtpy.API_NAME} · Qt {qtpy.QT_VERSION}")
             + "</table>")
         info.setAlignment(Qt.AlignCenter)
         info.setOpenExternalLinks(True)
@@ -1335,7 +1345,22 @@ def main(argv=None):
         desktop.uninstall()
         return 0
 
-    app = QApplication(argv[:1] + qt_args)
+    qt_argv = argv[:1] + qt_args
+    if (qtpy.QT6 and os.environ.get("WAYLAND_DISPLAY")
+            and not any(a.startswith("-platform") and not a.startswith("-platformtheme")
+                        for a in qt_args)):
+        # Native Wayland. As an argument it beats a QT_QPA_PLATFORM=xcb in the
+        # environment without changing it for the apps Sequoia launches.
+        qt_argv += ["-platform", "wayland;xcb"]
+    if (qtpy.QT6 and "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "")
+            and os.environ.get("QT_QPA_PLATFORMTHEME", "gnome") == "gnome"
+            and not any(a.startswith("-platformtheme") for a in qt_args)):
+        # Qt's "gnome" theme reports a generic "Sans Serif 9" font, which the
+        # Wayland title bar then uses; the GTK theme reports the real GNOME fonts.
+        qt_argv += ["-platformtheme", "gtk3;gnome"]
+    app = QApplication(qt_argv)
+    from . import restore_environment
+    restore_environment()
     app.setApplicationName("Sequoia")
     app.setDesktopFileName(desktop.APP_ID)
     app.setWindowIcon(QIcon.fromTheme(desktop.APP_ID, QIcon(desktop.data_path("sequoia.svg"))))

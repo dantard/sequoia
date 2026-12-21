@@ -19,9 +19,9 @@ import os
 import shutil
 import subprocess
 
-from PyQt5.QtCore import QPointF, Qt
-from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF
-from PyQt5.QtWidgets import QApplication, QStyle, QStyleFactory
+from qtpy.QtCore import QPointF, Qt
+from qtpy.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF
+from qtpy.QtWidgets import QApplication, QStyle, QStyleFactory
 
 HOME = os.path.expanduser("~")
 DATA_HOME = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share")

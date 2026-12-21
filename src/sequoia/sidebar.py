@@ -19,9 +19,9 @@ import os
 import re
 import shutil
 
-from PyQt5.QtCore import QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QPainter, QPalette
-from PyQt5.QtWidgets import QStyledItemDelegate, QTreeWidget, QTreeWidgetItem
+from qtpy.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from qtpy.QtGui import QColor, QFont, QPainter, QPalette
+from qtpy.QtWidgets import QStyledItemDelegate, QTreeWidget, QTreeWidgetItem
 
 from .theme import HOME, icon
 
@@ -100,7 +100,7 @@ class _UsageDelegate(QStyledItemDelegate):
 
 class Sidebar(QTreeWidget):
     """Mounted devices; each one opens into its folders. Clicking any entry scans it."""
-    scanRequested = pyqtSignal(str)
+    scanRequested = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)

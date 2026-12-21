@@ -17,8 +17,8 @@
 """Breadcrumb bar (Kraken/Nautilus look) showing the folder being looked at."""
 import os
 
-from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton
+from qtpy.QtCore import QSize, Qt, QTimer, Signal
+from qtpy.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton
 
 from .theme import HOME, icon
 
@@ -42,8 +42,8 @@ class PathBar(QFrame):
     Crumbs inside the scanned folder emit ``selected``; crumbs above it emit
     ``scanRequested`` (they are outside what was analyzed).
     """
-    selected = pyqtSignal(str)
-    scanRequested = pyqtSignal(str)
+    selected = Signal(str)
+    scanRequested = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)

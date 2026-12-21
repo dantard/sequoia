@@ -1,6 +1,6 @@
 # Sequoia
 
-A disk usage analyzer written in Python and PyQt5, inspired by GNOME's Baobab.
+A disk usage analyzer written in Python and Qt, inspired by GNOME's Baobab.
 
 - Sidebar with your places and drives (with how full each drive is): click one to scan it.
 - **Folders** view: the scanned directory as a tree, with size, usage bar,
@@ -21,6 +21,11 @@ A disk usage analyzer written in Python and PyQt5, inspired by GNOME's Baobab.
 pip install .                 # or: pipx install .
 sequoia --install-desktop     # add Sequoia and its icon to the applications menu
 ```
+
+Requires Python, [QtPy](https://github.com/spyder-ide/qtpy) and a Qt binding. `pip`
+installs **PyQt6**, which is preferred: on Wayland Sequoia then runs natively, with a
+GNOME-style title bar that follows your button layout. **PyQt5** works too (it runs
+through XWayland); set `QT_API=pyqt5` to force a binding.
 
 ## Usage
 
