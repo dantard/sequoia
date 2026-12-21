@@ -664,8 +664,26 @@ class AboutDialog(QDialog):
                        "folder by folder, and find the biggest files.")
         about.setWordWrap(True)
         about.setAlignment(Qt.AlignCenter)
+        muted = self.palette().color(QPalette.Disabled, QPalette.WindowText).name()
+
+        def row(label, value):
+            return (f"<tr><td style='color:{muted}; padding:2px 14px 2px 0' align='right'>"
+                    f"{label}</td><td style='padding:2px 0'>{value}</td></tr>")
+        from PyQt5.QtCore import PYQT_VERSION_STR, QT_VERSION_STR
+        info = QLabel(
+            "<table cellspacing='0' align='center'>"
+            + row("Authors", "Danilo Tardioli &amp; Claude AI")
+            + row("Email", "<a href='mailto:dantard@unizar.es'>dantard@unizar.es</a>")
+            + row("Website", "<a href='https://github.com/dantard/sequoia'>"
+                             "github.com/dantard/sequoia</a>")
+            + row("License", "GNU GPL v3 or later")
+            + row("Built with", f"PyQt5 {PYQT_VERSION_STR} · Qt {QT_VERSION_STR}")
+            + "</table>")
+        info.setAlignment(Qt.AlignCenter)
+        info.setOpenExternalLinks(True)
+        info.setTextInteractionFlags(Qt.TextBrowserInteraction)
         notice = QLabel(
-            f"<p>{__copyright__}</p>"
+            f"<p style='color:{muted}'>Copyright © 2026 Danilo Tardioli</p>"
             "<p>This program comes with <b>ABSOLUTELY NO WARRANTY</b>. "
             "This is free software, and you are welcome to redistribute it under "
             "the terms of the GNU General Public License, version 3 or (at your "
@@ -685,7 +703,7 @@ class AboutDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setSizeConstraint(QLayout.SetFixedSize)   # fit the wrapped text exactly
         lay.setContentsMargins(24, 20, 24, 14)
-        for w in (logo, title, about, notice):
+        for w in (logo, title, about, info, notice):
             w.setFixedWidth(400)
             lay.addWidget(w)
         lay.addSpacing(6)
